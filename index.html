@@ -1019,13 +1019,17 @@
   <section id="tab-report" class="tab-panel">
     <div class="card no-print">
       <div class="card-header" style="margin-bottom:10px;">
-        <div class="section-title">📋 Coach Ibrahim Kamel Report / <span class="ar">تقرير المقارنة للكوتش</span></div>
+        <div class="section-title">📋 Coach Ibrahim Kamel Report / <span class="ar">تقرير الكوتش</span></div>
+        <div class="seg-bar" id="reportModeBar">
+          <button class="seg-btn active" data-mode="compare">📊 Comparison / مقارنة</button>
+          <button class="seg-btn" data-mode="single">📄 Single Workout / تمرينة واحدة</button>
+        </div>
       </div>
-      <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">
-        Compare weights, reps & volume session-by-session across all 4 days and export a clean PDF report directly to Coach Ibrahim Kamel.
-        <br /><span class="ar">شيت مقارنة واضح لفرق الأوزان والعدّات لكل تمرين — تقدر تصدّره PDF جاهز تبعته لكابتن إبراهيم مباشرة من الموبايل.</span>
+      <p id="reportModeHint" style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">
+        Compare weights, reps & volume session-by-session across all 4 days, or switch to <strong>Single Workout</strong> to send just today’s session by itself.
+        <br /><span class="ar">تقدر تبعت شيت مقارنة بين الجلسات أو تختار <strong>تمرينة واحدة</strong> عشان تبعت تمرينة النهارده بس بأوزانها من غير مقارنة.</span>
       </p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+      <div id="reportCompareControls" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
         <select id="reportDayFilter" class="input-field">
           <option value="all">All 4 Days / كل الأيام</option>
           <option value="day1">Day 1 — Upper Body</option>
@@ -1039,10 +1043,14 @@
           <option value="all">All Sessions / كل الجلسات</option>
         </select>
       </div>
+      <div id="reportSingleControls" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+        <label style="font-size:12.5px;color:var(--text-muted);">Choose Workout / <span class="ar">اختر التمرينة</span>:</label>
+        <select id="reportSingleWorkoutSelect" class="input-field" style="flex:1;min-width:220px;"></select>
+      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-gold" id="btnExportCoachPdf">📄 Export PDF for Coach / <span class="ar">تصدير PDF</span></button>
         <button class="btn btn-blue" id="btnCopyCoachText">💬 Copy Text / <span class="ar">نسخ ملخص</span></button>
-        <button class="btn" id="btnExportComparisonCsv">📊 Comparison Sheet (.csv)</button>
+        <button class="btn" id="btnExportComparisonCsv">📊 Export Sheet (.csv)</button>
         <button class="btn" id="btnPrintReport">🖨️ Print</button>
       </div>
     </div>
@@ -2567,7 +2575,8 @@ function renderProgressTab() {
               <span class="pill" style="margin-left:6px;"><span class="ar">${getArabicWeekday(w.date)}</span> • ${escHtml(w.date)}</span>
               ${w.totalVolume ? `<span class="pill pill-last" style="margin-left:4px;">${w.totalVolume.toLocaleString()} kg vol</span>` : ''}
             </div>
-            <div style="display:flex;gap:6px;align-items:center;">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-xs btn-gold" onclick="event.stopPropagation(); openSingleWorkoutReport('${w.id}')">📤 Send / إرسال</button>
               <button class="btn btn-xs btn-blue" onclick="event.stopPropagation(); openEditModal('${w.id}')">✏️ Edit / تعديل</button>
               <button class="btn btn-xs btn-danger" onclick="event.stopPropagation(); deleteWorkout('${w.id}')">Delete</button>
             </div>
@@ -3023,7 +3032,167 @@ function getNutrition7DayStats() {
   };
 }
 
+let reportMode = 'compare'; // 'compare' | 'single'
+let selectedSingleWorkoutId = '';
+
+function openSingleWorkoutReport(workoutId) {
+  reportMode = 'single';
+  selectedSingleWorkoutId = workoutId;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === 'report'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-report'));
+  renderReportTab();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function getSelectedSingleWorkout() {
+  if (!state.workouts.length) return null;
+  const found = state.workouts.find(w => w.id === selectedSingleWorkoutId);
+  if (found) return found;
+  const latest = state.workouts[state.workouts.length - 1];
+  selectedSingleWorkoutId = latest.id;
+  return latest;
+}
+
+function renderSingleWorkoutReport() {
+  const select = document.getElementById('reportSingleWorkoutSelect');
+  const reversed = [...state.workouts].reverse();
+  if (!reversed.length) {
+    select.innerHTML = '<option value="">No workouts saved yet</option>';
+    document.getElementById('reportSummaryArea').innerHTML = '';
+    document.getElementById('reportSheetsArea').innerHTML = '<div class="card" style="font-size:13px;color:var(--text-muted);">No workouts saved yet. Save a workout first to send it to Coach Ibrahim Kamel!</div>';
+    return;
+  }
+
+  const chosen = getSelectedSingleWorkout();
+  select.innerHTML = reversed.map(w =>
+    `<option value="${w.id}">${escHtml(w.dayName)} — ${getArabicWeekday(w.date)} ${escHtml(w.date)}${w.totalVolume ? ' (' + w.totalVolume.toLocaleString() + ' kg)' : ''}</option>`
+  ).join('');
+  select.value = chosen.id;
+
+  const day = PROGRAM[chosen.dayId];
+  const bwLen = state.bodyWeights.length;
+  const latestBw = bwLen ? `${state.bodyWeights[bwLen - 1].kg} kg` : '—';
+
+  document.getElementById('reportSummaryArea').innerHTML = `
+    <div class="card">
+      <div class="card-header" style="margin-bottom:8px;">
+        <div>
+          <div class="section-title">Mo. Elkholy — ${escHtml(chosen.dayName)}</div>
+          <div style="font-size:12px;color:var(--text-muted);">Training Date: ${formatDateWithDayHtml(chosen.date)} • Prepared for Coach Ibrahim Kamel</div>
+        </div>
+        <span class="pill pill-last">Single Workout / تمرينة واحدة</span>
+      </div>
+      <div class="kpi-grid" style="margin-bottom:0;">
+        <div class="kpi" style="background:var(--bg-elev);">
+          <div class="kpi-label">Workout Day</div>
+          <div class="kpi-val" style="font-size:17px;">${escHtml(day ? day.name : chosen.dayName)}</div>
+          <div class="kpi-sub">${escHtml(chosen.date)}</div>
+        </div>
+        <div class="kpi" style="background:var(--bg-elev);">
+          <div class="kpi-label">${day?.isCardioFlex ? 'Cardio Duration' : 'Completed Sets'}</div>
+          <div class="kpi-val">${day?.isCardioFlex ? escHtml((chosen.cardio?.minutes || 0) + ' min') : (chosen.completedSets || 0)}</div>
+          <div class="kpi-sub">${day?.isCardioFlex ? (chosen.cardio?.avgHr ? chosen.cardio.avgHr + ' bpm avg' : 'Zone 2') : 'Logged sets'}</div>
+        </div>
+        <div class="kpi" style="background:var(--bg-elev);">
+          <div class="kpi-label">${day?.isCardioFlex ? 'Mobility & Stretch' : 'Total Volume'}</div>
+          <div class="kpi-val" style="font-size:19px;">${day?.isCardioFlex
+            ? `${Object.values(chosen.mobilityDone || {}).filter(Boolean).length}/${day.mobility.length} • ${Object.values(chosen.stretchDone || {}).filter(Boolean).length}/${day.stretches.length}`
+            : (chosen.totalVolume || 0).toLocaleString() + ' kg'}</div>
+          <div class="kpi-sub">${day?.isCardioFlex ? 'Items completed' : 'Weight × Reps'}</div>
+        </div>
+        <div class="kpi" style="background:var(--bg-elev);">
+          <div class="kpi-label">Body Weight</div>
+          <div class="kpi-val" style="font-size:19px;">${escHtml(latestBw)}</div>
+          <div class="kpi-sub">Latest logged</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (day && day.isCardioFlex) {
+    const mobDone = Object.values(chosen.mobilityDone || {}).filter(Boolean).length;
+    const strDone = Object.values(chosen.stretchDone || {}).filter(Boolean).length;
+    document.getElementById('reportSheetsArea').innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div class="section-title">${day.num}: ${day.name}</div>
+          <span class="pill">${formatDateWithDayHtml(chosen.date)}</span>
+        </div>
+        <div class="sheet-scroll">
+          <table class="sheet-table" style="min-width:420px;">
+            <thead><tr><th>Section</th><th>Details</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Zone 2 Cardio</strong></td><td><div class="cell-sets">${escHtml(chosen.cardio?.minutes || 0)} min ${chosen.cardio?.avgHr ? '@ ' + escHtml(chosen.cardio.avgHr) + ' bpm' : ''}</div><div class="cell-sub">${escHtml(chosen.cardio?.machine || '—')}</div></td></tr>
+              <tr><td><strong>Mobility</strong></td><td><div class="cell-sets">${mobDone} / ${day.mobility.length} completed</div></td></tr>
+              <tr><td><strong>Static Stretches</strong></td><td><div class="cell-sets">${strDone} / ${day.stretches.length} completed</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        ${chosen.notes ? `<div style="font-size:12.5px;color:var(--gold-bright);margin-top:10px;">📝 ${escHtml(chosen.notes)}</div>` : ''}
+      </div>
+    `;
+    return;
+  }
+
+  const rowsHtml = (day ? day.exercises : []).map((ex, idx) => {
+    const sum = summarizeExerciseInSession(ex, chosen);
+    const maxVol = !sum ? '—'
+      : sum.isTimed ? `Max ${sum.maxSec}s`
+      : sum.isMin ? `${sum.totalMin} min`
+      : `Max ${sum.maxW}kg • ${sum.volume.toLocaleString()}kg`;
+    return `
+      <tr>
+        <td>
+          <div style="font-weight:700;color:var(--text);">${idx + 1}. ${escHtml(ex.name)}</div>
+          <div class="cell-sub">${ex.sets} × ${ex.reps}</div>
+        </td>
+        <td>${sum ? `<div class="cell-sets">${escHtml(sum.setsText)}</div>` : '<span style="color:var(--text-dim);">—</span>'}</td>
+        <td><span class="pill">${escHtml(maxVol)}</span></td>
+        <td style="color:var(--text-muted);font-size:12px;">${escHtml(sum?.note || '—')}</td>
+      </tr>
+    `;
+  }).join('');
+
+  document.getElementById('reportSheetsArea').innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div class="section-title">${escHtml(chosen.dayName)}</div>
+        <span class="pill">${formatDateWithDayHtml(chosen.date)}</span>
+      </div>
+      <div class="sheet-scroll">
+        <table class="sheet-table" style="min-width:500px;">
+          <thead>
+            <tr>
+              <th>Exercise / التمرين</th>
+              <th>Sets (Weight × Reps) / الأوزان والعدّات</th>
+              <th>Summary</th>
+              <th>Note / ملاحظة</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr style="background:rgba(234,179,8,0.06);">
+              <td colspan="2"><strong style="color:var(--gold-bright);">Total Session Volume</strong></td>
+              <td colspan="2"><strong style="color:var(--gold-bright);">${(chosen.totalVolume || 0).toLocaleString()} kg</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      ${chosen.notes ? `<div style="font-size:12.5px;color:var(--gold-bright);margin-top:10px;">📝 <strong>Session Note:</strong> ${escHtml(chosen.notes)}</div>` : ''}
+    </div>
+  `;
+}
+
 function renderReportTab() {
+  document.querySelectorAll('#reportModeBar .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === reportMode));
+  document.getElementById('reportCompareControls').style.display = reportMode === 'compare' ? 'flex' : 'none';
+  document.getElementById('reportSingleControls').style.display = reportMode === 'single' ? 'flex' : 'none';
+
+  if (reportMode === 'single') {
+    renderSingleWorkoutReport();
+    return;
+  }
+
   const dayFilter = document.getElementById('reportDayFilter').value;
   const limitVal = document.getElementById('reportSessionLimit').value;
   const bwLen = state.bodyWeights.length;
@@ -3681,15 +3850,320 @@ function drawDiffBadge(ctx, x, y, w, diff) {
   ctx.textAlign = 'left';
 }
 
+function renderSingleWorkoutPdfCanvases(workout) {
+  const W = 1240, H = 1754;
+  const M = 56;
+  const contentW = W - M * 2;
+  const bottomLimit = H - 64;
+  const pages = [];
+  const day = PROGRAM[workout.dayId];
+  let canvas, ctx, y;
+
+  function startPage(isFirst) {
+    canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    ctx = canvas.getContext('2d');
+    pages.push(canvas);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(0, 0, W, 10);
+
+    if (isFirst) {
+      drawRoundedRect(ctx, M, 36, contentW, 118, 14);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+
+      drawRoundedRect(ctx, M + 22, 62, 66, 66, 14);
+      ctx.fillStyle = '#eab308';
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 28px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('IK', M + 55, 105);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 28px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(`Mohamed Elkholy — ${workout.dayName}`, M + 108, 86);
+      ctx.fillStyle = '#facc15';
+      ctx.font = '600 18px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('Single Workout Log  •  Prepared for Coach Ibrahim Kamel', M + 108, 116);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 15px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(`Training Date: ${workout.date} (${getEnWeekday(workout.date)})`, M + 108, 140);
+
+      y = 178;
+
+      const bwLen = state.bodyWeights.length;
+      const latestBw = bwLen ? `${state.bodyWeights[bwLen - 1].kg} kg` : 'Not logged';
+      const kpis = day && day.isCardioFlex
+        ? [
+            { label: 'TRAINING DATE', val: `${workout.date} (${getEnWeekday(workout.date)})` },
+            { label: 'ZONE 2 CARDIO', val: `${workout.cardio?.minutes || 0} min${workout.cardio?.avgHr ? ' @ ' + workout.cardio.avgHr + ' bpm' : ''}` },
+            { label: 'MOBILITY & STRETCH', val: `${Object.values(workout.mobilityDone || {}).filter(Boolean).length}/${day.mobility.length} Mob • ${Object.values(workout.stretchDone || {}).filter(Boolean).length}/${day.stretches.length} Str` }
+          ]
+        : [
+            { label: 'TRAINING DATE', val: `${workout.date} (${getEnWeekday(workout.date)})` },
+            { label: 'COMPLETED SETS', val: `${workout.completedSets || 0} Sets` },
+            { label: 'TOTAL VOLUME', val: `${(workout.totalVolume || 0).toLocaleString()} kg` },
+            { label: 'BODY WEIGHT', val: latestBw }
+          ];
+      const boxW = (contentW - 12 * (kpis.length - 1)) / kpis.length;
+      kpis.forEach((k, idx) => {
+        const bx = M + idx * (boxW + 12);
+        drawRoundedRect(ctx, bx, y, boxW, 74, 10);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '700 12px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(k.label, bx + 14, y + 25);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '800 18px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(k.val, bx + 14, y + 54);
+      });
+      y += 100;
+    } else {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 15px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Mohamed Elkholy — ${workout.dayName} (${workout.date})`, M, 44);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(M, 56);
+      ctx.lineTo(W - M, 56);
+      ctx.stroke();
+      y = 78;
+    }
+  }
+
+  startPage(true);
+
+  if (day && day.isCardioFlex) {
+    drawRoundedRect(ctx, M, y, contentW, 78, 10);
+    ctx.fillStyle = '#fef9c3';
+    ctx.fill();
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#713f12';
+    ctx.font = '800 19px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`Zone 2 Cardio: ${workout.cardio?.minutes || 0} min${workout.cardio?.avgHr ? ' @ ' + workout.cardio.avgHr + ' bpm' : ''}`, M + 18, y + 34);
+    ctx.fillStyle = '#854d0e';
+    ctx.font = '600 15px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`Machine: ${workout.cardio?.machine || '—'}`, M + 18, y + 60);
+    y += 102;
+
+    const colW = (contentW - 24) / 2;
+    const drawChecklist = (title, items, doneMap, x0, y0) => {
+      let cy = y0;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x0, cy, colW, 38);
+      ctx.fillStyle = '#facc15';
+      ctx.font = '700 15px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(title, x0 + 14, cy + 24);
+      cy += 38;
+      items.forEach((it, idx) => {
+        const done = !!(doneMap && doneMap[it.id]);
+        ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+        ctx.fillRect(x0, cy, colW, 44);
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.strokeRect(x0, cy, colW, 44);
+        ctx.fillStyle = done ? '#15803d' : '#94a3b8';
+        ctx.font = '800 16px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(done ? '✓' : '○', x0 + 14, cy + 27);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '600 14px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(it.name, x0 + 40, cy + 27);
+        cy += 44;
+      });
+      return cy;
+    };
+    const yMob = drawChecklist('Mobility (2 sets each)', day.mobility, workout.mobilityDone, M, y);
+    const yStr = drawChecklist('Static Stretches (2 × 45s)', day.stretches, workout.stretchDone, M + colW + 24, y);
+    y = Math.max(yMob, yStr) + 24;
+  } else if (day) {
+    const colNum = 46;
+    const colEx = 290;
+    const colSets = 430;
+    const colSum = 192;
+    const colNote = contentW - colNum - colEx - colSets - colSum;
+
+    function drawSingleHeader() {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(M, y, contentW, 42);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 14px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('#', M + 14, y + 26);
+      ctx.fillText('Exercise', M + colNum + 10, y + 26);
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('Sets Logged (Weight × Reps)', M + colNum + colEx + 12, y + 26);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('Max / Volume', M + colNum + colEx + colSets + 12, y + 26);
+      ctx.fillText('Note', M + colNum + colEx + colSets + colSum + 10, y + 26);
+      y += 42;
+    }
+
+    drawSingleHeader();
+
+    day.exercises.forEach((ex, idx) => {
+      const sum = summarizeExerciseInSession(ex, workout);
+      const rowH = 62;
+      const extraNeed = idx === day.exercises.length - 1 ? 46 : 0;
+      if (y + rowH + extraNeed > bottomLimit) { startPage(false); drawSingleHeader(); }
+
+      ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      ctx.fillRect(M, y, contentW, rowH);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(M, y, contentW, rowH);
+
+      // Vertical dividers
+      [colNum, colNum + colEx, colNum + colEx + colSets, colNum + colEx + colSets + colSum].forEach(dx => {
+        ctx.beginPath();
+        ctx.moveTo(M + dx, y);
+        ctx.lineTo(M + dx, y + rowH);
+        ctx.stroke();
+      });
+
+      ctx.fillStyle = '#ca8a04';
+      ctx.font = '800 15px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(idx + 1), M + colNum / 2, y + 36);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 14.5px "Segoe UI", Arial, sans-serif';
+      const exLines = wrapCanvasText(ctx, ex.name, colEx - 20, 2);
+      ctx.fillText(exLines[0] || '', M + colNum + 10, y + 24);
+      if (exLines[1]) {
+        ctx.fillText(exLines[1], M + colNum + 10, y + 43);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 12px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(`Target: ${ex.sets} sets × ${ex.reps}`, M + colNum + 10, y + 44);
+      }
+
+      if (sum) {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 15px "Segoe UI", Arial, sans-serif';
+        const setLines = wrapCanvasText(ctx, sum.setsText, colSets - 24, 2);
+        ctx.fillText(setLines[0] || '', M + colNum + colEx + 12, y + (setLines[1] ? 24 : 36));
+        if (setLines[1]) ctx.fillText(setLines[1], M + colNum + colEx + 12, y + 45);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 13.5px "Segoe UI", Arial, sans-serif';
+        if (sum.isTimed) {
+          ctx.fillText(`Max: ${sum.maxSec}s`, M + colNum + colEx + colSets + 12, y + 25);
+          ctx.fillStyle = '#64748b';
+          ctx.font = '500 12px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(`Total: ${sum.totalSec}s`, M + colNum + colEx + colSets + 12, y + 45);
+        } else if (sum.isMin) {
+          ctx.fillText(`${sum.totalMin} min`, M + colNum + colEx + colSets + 12, y + 36);
+        } else {
+          ctx.fillText(`Max: ${sum.maxW} kg`, M + colNum + colEx + colSets + 12, y + 25);
+          ctx.fillStyle = '#64748b';
+          ctx.font = '500 12px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(`Vol: ${sum.volume.toLocaleString()} kg (${sum.totalReps}r)`, M + colNum + colEx + colSets + 12, y + 45);
+        }
+
+        if (sum.note) {
+          ctx.fillStyle = '#475569';
+          ctx.font = '500 12px "Segoe UI", Arial, sans-serif';
+          const nLines = wrapCanvasText(ctx, sum.note, colNote - 18, 2);
+          ctx.fillText(nLines[0] || '', M + colNum + colEx + colSets + colSum + 10, y + 25);
+          if (nLines[1]) ctx.fillText(nLines[1], M + colNum + colEx + colSets + colSum + 10, y + 43);
+        } else {
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '500 13px "Segoe UI", Arial, sans-serif';
+          ctx.fillText('—', M + colNum + colEx + colSets + colSum + 10, y + 36);
+        }
+      } else {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '500 14px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('—', M + colNum + colEx + 12, y + 36);
+      }
+
+      y += rowH;
+    });
+
+    // Total volume footer
+    const footH = 46;
+    if (y + footH > bottomLimit) startPage(false);
+    ctx.fillStyle = '#fefce8';
+    ctx.fillRect(M, y, contentW, footH);
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(M, y, contentW, footH);
+    ctx.fillStyle = '#713f12';
+    ctx.font = '800 15px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Total Session Volume', M + 14, y + 29);
+    ctx.font = '800 16px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${(workout.totalVolume || 0).toLocaleString()} kg  •  ${workout.completedSets || 0} Sets`, M + colNum + colEx + 12, y + 29);
+    y += footH + 18;
+  }
+
+  if (workout.notes) {
+    if (y + 72 > bottomLimit) startPage(false);
+    drawRoundedRect(ctx, M, y, contentW, 64, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    ctx.font = '700 12px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('SESSION NOTES', M + 14, y + 22);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 14px "Segoe UI", Arial, sans-serif';
+    const noteLine = wrapCanvasText(ctx, workout.notes, contentW - 28, 1)[0];
+    ctx.fillText(noteLine, M + 14, y + 46);
+  }
+
+  pages.forEach((pCanvas, idx) => {
+    const pCtx = pCanvas.getContext('2d');
+    pCtx.fillStyle = '#94a3b8';
+    pCtx.font = '500 12.5px "Segoe UI", Arial, sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.fillText(`Mo. Elkholy • Coach Ibrahim Kamel Tracker • Page ${idx + 1} of ${pages.length}`, W / 2, H - 24);
+  });
+
+  return pages;
+}
+
 async function exportCoachPdf() {
   if (!state.workouts.length) {
     showToast('Log at least 1 workout before exporting PDF!', true);
     return;
   }
   try {
-    const canvases = renderCoachPdfCanvases();
+    let canvases, filename, titleText;
+    if (reportMode === 'single') {
+      const w = getSelectedSingleWorkout();
+      if (!w) { showToast('Select a workout first!', true); return; }
+      canvases = renderSingleWorkoutPdfCanvases(w);
+      const dayTag = (PROGRAM[w.dayId]?.num || w.dayId).replace(/\s+/g, '');
+      filename = `Mo-Elkholy-${dayTag}-${w.date}.pdf`;
+      titleText = `${w.dayName} (${w.date}) — Mo. Elkholy`;
+    } else {
+      canvases = renderCoachPdfCanvases();
+      filename = `Mo-Elkholy-Coach-Report-${todayStr()}.pdf`;
+      titleText = 'Workout Progress Report — Mo. Elkholy';
+    }
     const pdfBlob = buildPdfFromCanvases(canvases);
-    const filename = `Mo-Elkholy-Coach-Report-${todayStr()}.pdf`;
     const file = new File([pdfBlob], filename, { type: 'application/pdf' });
 
     // On iPhone / mobile browsers that support native File Share (directly to Telegram / WhatsApp!)
@@ -3697,8 +4171,8 @@ async function exportCoachPdf() {
       try {
         await navigator.share({
           files: [file],
-          title: 'Workout Progress Report — Mo. Elkholy',
-          text: 'Coach Ibrahim Kamel Workout Progress Report'
+          title: titleText,
+          text: 'Coach Ibrahim Kamel Workout Report'
         });
         showToast('✅ PDF shared! تم تصدير التقرير');
         return;
@@ -3728,6 +4202,30 @@ function exportComparisonCsv() {
     showToast('No workouts logged yet!', true);
     return;
   }
+  if (reportMode === 'single') {
+    const w = getSelectedSingleWorkout();
+    if (!w) return;
+    const day = PROGRAM[w.dayId];
+    const rows = [[`${w.dayName} — ${w.date} (${getEnWeekday(w.date)})`], []];
+    if (day && day.isCardioFlex) {
+      rows.push(['Section', 'Details']);
+      rows.push(['Zone 2 Cardio', `${w.cardio?.minutes || 0} min @ ${w.cardio?.avgHr || '-'} bpm (${w.cardio?.machine || ''})`]);
+      rows.push(['Mobility', `${Object.values(w.mobilityDone || {}).filter(Boolean).length}/${day.mobility.length}`]);
+      rows.push(['Static Stretches', `${Object.values(w.stretchDone || {}).filter(Boolean).length}/${day.stretches.length}`]);
+    } else if (day) {
+      rows.push(['#', 'Exercise', 'Sets (Weight x Reps)', 'Max Weight (kg)', 'Total Reps', 'Volume (kg)', 'Note']);
+      day.exercises.forEach((ex, idx) => {
+        const sum = summarizeExerciseInSession(ex, w);
+        rows.push([idx + 1, ex.name, sum ? sum.setsText : '—', sum?.maxW ?? '', sum?.totalReps ?? '', sum?.volume ?? '', sum?.note || '']);
+      });
+      rows.push(['', 'Total Session Volume (kg)', '', '', '', w.totalVolume || 0, w.notes || '']);
+    }
+    const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    downloadFile(`mo-elkholy-${w.dayId}-${w.date}.csv`, '\uFEFF' + csv, 'text/csv;charset=utf-8');
+    showToast('📊 Single Workout CSV exported!');
+    return;
+  }
+
   const dayFilter = document.getElementById('reportDayFilter').value;
   const limitVal = document.getElementById('reportSessionLimit').value;
   const dayIds = dayFilter === 'all' ? ['day1', 'day2', 'day3', 'day4'] : [dayFilter];
@@ -3763,39 +4261,64 @@ async function copyCoachSummaryText() {
     showToast('No workouts logged yet!', true);
     return;
   }
-  const dayFilter = document.getElementById('reportDayFilter').value;
-  const limitVal = document.getElementById('reportSessionLimit').value;
-  const dayIds = dayFilter === 'all' ? ['day1', 'day2', 'day3', 'day4'] : [dayFilter];
-  const bwLen = state.bodyWeights.length;
-  const lines = [
-    `🏋️ *تقرير التمرين — محمد الخولي*`,
-    `📅 التاريخ: ${formatDateWithDay(todayStr())}`,
-    `✅ إجمالي التمارين: ${state.workouts.length} | هذا الأسبوع: ${getCompletedDaysThisWeek().size}/4`,
-    bwLen ? `⚖️ الوزن: ${state.bodyWeights[bwLen - 1].kg} kg` : '',
-    ''
-  ].filter(Boolean);
-
-  dayIds.forEach(dId => {
-    const day = PROGRAM[dId];
-    const sessions = getReportSessionsForDay(dId, limitVal);
-    if (!sessions.length) return;
-    lines.push(`*${day.num}: ${day.name}* (${sessions.map(s => formatShortDate(s.date)).join(' → ')})`);
-    if (day.isCardioFlex) {
-      const last = sessions[sessions.length - 1];
-      lines.push(`• Cardio: ${last.cardio?.minutes || 0} min @ ${last.cardio?.avgHr || '-'} bpm`);
-    } else {
-      day.exercises.forEach(ex => {
-        const sums = sessions.map(s => summarizeExerciseInSession(ex, s));
-        const latest = [...sums].reverse().find(Boolean);
-        if (!latest) return;
-        const diff = computeExerciseDiff(ex, sums);
-        lines.push(`• ${ex.name}: ${latest.setsText} [${diff.label}]`);
+  let text = '';
+  if (reportMode === 'single') {
+    const w = getSelectedSingleWorkout();
+    if (!w) return;
+    const day = PROGRAM[w.dayId];
+    const lines = [
+      `🏋️ *${w.dayName} — محمد الخولي*`,
+      `📅 التاريخ: ${formatDateWithDay(w.date)}`,
+      ''
+    ];
+    if (day && day.isCardioFlex) {
+      lines.push(`• Cardio: ${w.cardio?.minutes || 0} min ${w.cardio?.avgHr ? '@ ' + w.cardio.avgHr + ' bpm' : ''} (${w.cardio?.machine || ''})`);
+      lines.push(`• Mobility: ${Object.values(w.mobilityDone || {}).filter(Boolean).length}/${day.mobility.length}`);
+      lines.push(`• Stretches: ${Object.values(w.stretchDone || {}).filter(Boolean).length}/${day.stretches.length}`);
+    } else if (day) {
+      day.exercises.forEach((ex, idx) => {
+        const sum = summarizeExerciseInSession(ex, w);
+        if (!sum) return;
+        lines.push(`${idx + 1}. ${ex.name}: ${sum.setsText}${sum.note ? ' (' + sum.note + ')' : ''}`);
       });
+      if (w.totalVolume) lines.push('', `📊 Total Volume: ${w.totalVolume.toLocaleString()} kg`);
     }
-    lines.push('');
-  });
+    if (w.notes) lines.push(`📝 Notes: ${w.notes}`);
+    text = lines.join('\n');
+  } else {
+    const dayFilter = document.getElementById('reportDayFilter').value;
+    const limitVal = document.getElementById('reportSessionLimit').value;
+    const dayIds = dayFilter === 'all' ? ['day1', 'day2', 'day3', 'day4'] : [dayFilter];
+    const bwLen = state.bodyWeights.length;
+    const lines = [
+      `🏋️ *تقرير التمرين — محمد الخولي*`,
+      `📅 التاريخ: ${formatDateWithDay(todayStr())}`,
+      `✅ إجمالي التمارين: ${state.workouts.length} | هذا الأسبوع: ${getCompletedDaysThisWeek().size}/4`,
+      bwLen ? `⚖️ الوزن: ${state.bodyWeights[bwLen - 1].kg} kg` : '',
+      ''
+    ].filter(Boolean);
 
-  const text = lines.join('\n');
+    dayIds.forEach(dId => {
+      const day = PROGRAM[dId];
+      const sessions = getReportSessionsForDay(dId, limitVal);
+      if (!sessions.length) return;
+      lines.push(`*${day.num}: ${day.name}* (${sessions.map(s => formatShortDate(s.date)).join(' → ')})`);
+      if (day.isCardioFlex) {
+        const last = sessions[sessions.length - 1];
+        lines.push(`• Cardio: ${last.cardio?.minutes || 0} min @ ${last.cardio?.avgHr || '-'} bpm`);
+      } else {
+        day.exercises.forEach(ex => {
+          const sums = sessions.map(s => summarizeExerciseInSession(ex, s));
+          const latest = [...sums].reverse().find(Boolean);
+          if (!latest) return;
+          const diff = computeExerciseDiff(ex, sums);
+          lines.push(`• ${ex.name}: ${latest.setsText} [${diff.label}]`);
+        });
+      }
+      lines.push('');
+    });
+    text = lines.join('\n');
+  }
   try {
     await navigator.clipboard.writeText(text);
     showToast('💬 Summary copied! الصقه في Telegram أو WhatsApp');
@@ -3981,6 +4504,16 @@ document.querySelectorAll('#chartMetricBar .seg-btn').forEach(b => {
 });
 document.getElementById('btnAddBw').addEventListener('click', addBodyWeight);
 
+document.querySelectorAll('#reportModeBar .seg-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    reportMode = b.dataset.mode;
+    renderReportTab();
+  });
+});
+document.getElementById('reportSingleWorkoutSelect').addEventListener('change', e => {
+  selectedSingleWorkoutId = e.target.value;
+  renderReportTab();
+});
 document.getElementById('reportDayFilter').addEventListener('change', renderReportTab);
 document.getElementById('reportSessionLimit').addEventListener('change', renderReportTab);
 document.getElementById('btnExportCoachPdf').addEventListener('click', exportCoachPdf);

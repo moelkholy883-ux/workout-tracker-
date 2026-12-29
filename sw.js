@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ik-workout-v2';
+const CACHE_NAME = 'ik-workout-v3';
 const ASSETS = [
   './',
   './index.html',
